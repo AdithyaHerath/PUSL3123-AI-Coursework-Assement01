@@ -1,0 +1,18 @@
+# Datasets (too large; downloaded or provided on the DLE)
+data/
+
+# Trained model weights
+*.pt
+*.pth
+
+# Webcam recordings and screenshots may show people's faces
+outputs/recordings/
+
+# Python / Jupyter / OS clutter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+venv/
+.DS_Store
+*.zip
