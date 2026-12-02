@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 
 import numpy as np
+import matplotlib.pyplot as plt
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, Subset
@@ -418,3 +419,53 @@ def train_model(
         "total_train_time_sec": total_time,
         "checkpoint_path": str(ckpt_path),
     }
+
+def plot_loss_curves(
+    history: Dict,
+    best_epoch: int,
+    title: str,
+    save_path: str | Path,
+) -> None:
+    """Plot and save training vs. validation loss across epochs."""
+    epochs = history["epoch"]
+    train_loss = history["train_loss"]
+    val_loss = history["val_loss"]
+
+    best_idx = best_epoch - 1
+    best_val = val_loss[best_idx]
+
+    fig, ax = plt.subplots(figsize=(8, 5), dpi=150)
+    ax.plot(epochs, train_loss, label="Training Loss", linewidth=2, marker="o", markersize=3)
+    ax.plot(epochs, val_loss, label="Validation Loss", linewidth=2, marker="s", markersize=3)
+
+    ax.axvline(
+        best_epoch,
+        color="gray",
+        linestyle="--",
+        linewidth=1.2,
+        label=f"Best Val Loss (Epoch {best_epoch}: {best_val:.4f})",
+    )
+    ax.scatter([best_epoch], [best_val], color="red", zorder=5, s=45)
+
+    ax.set_title(title, fontsize=12, fontweight="bold")
+    ax.set_xlabel("Epoch", fontsize=11)
+    ax.set_ylabel("Cross-Entropy Loss", fontsize=11)
+    ax.set_xticks(range(1, len(epochs) + 1, max(1, len(epochs) // 10)))
+    ax.grid(True, linestyle=":", alpha=0.6)
+    ax.legend(frameon=True)
+    fig.tight_layout()
+
+    out_path = Path(save_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, dpi=300, bbox_inches="tight")
+    plt.show()
+    print(f"Saved loss plot to: {out_path}")
+
+
+def save_results_json(results: Dict, save_path: str | Path) -> None:
+    """Persist structured experiment metrics to JSON for reproducible comparison."""
+    out_path = Path(save_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("w", encoding="utf-8") as f:
+        json.dump(results, f, indent=2)
+    print(f"Saved structured results to: {out_path}")
