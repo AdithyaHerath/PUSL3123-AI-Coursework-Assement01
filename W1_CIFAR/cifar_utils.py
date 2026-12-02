@@ -19,6 +19,7 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 import torch
+import torch.nn as nn
 from torch.utils.data import DataLoader, Subset
 from torchvision import datasets, transforms
 
@@ -211,3 +212,64 @@ def get_cifar10_loaders(
         "split_config_path": str(split_config_path),
     }
     return train_loader, val_loader, test_loader, metadata
+
+def summarize_trainable_layers(
+    model: nn.Module, expected_trainable_layers: int = 3
+) -> Dict:
+    """
+    Inspect all leaf modules in the model, verify the exact number of trainable layers,
+    print a formatted layer-by-layer summary, and return structured parameter counts.
+    """
+    layer_details = []
+    trainable_layer_count = 0
+    total_trainable_params = 0
+    total_params = 0
+
+    for name, module in model.named_modules():
+        # Inspect leaf modules only to avoid double-counting containers
+        if len(list(module.children())) > 0:
+            continue
+
+        mod_total = sum(p.numel() for p in module.parameters(recurse=False))
+        mod_trainable = sum(
+            p.numel() for p in module.parameters(recurse=False) if p.requires_grad
+        )
+        total_params += mod_total
+        total_trainable_params += mod_trainable
+
+        is_trainable = mod_trainable > 0
+        if is_trainable:
+            trainable_layer_count += 1
+
+        layer_details.append(
+            {
+                "name": name,
+                "type": module.__class__.__name__,
+                "trainable": is_trainable,
+                "trainable_params": mod_trainable,
+                "total_params": mod_total,
+            }
+        )
+
+    assert trainable_layer_count == expected_trainable_layers, (
+        f"Expected exactly {expected_trainable_layers} trainable layers, "
+        f"but found {trainable_layer_count}."
+    )
+
+    print(f"{'Layer Name':<20} {'Module Type':<18} {'Trainable?':<12} {'Trainable Params':>16}")
+    print("-" * 70)
+    for item in layer_details:
+        flag = "Yes" if item["trainable"] else "No"
+        print(
+            f"{item['name']:<20} {item['type']:<18} {flag:<12} {item['trainable_params']:>16,}"
+        )
+    print("-" * 70)
+    print(f"Verified Trainable Layers : {trainable_layer_count} (required: {expected_trainable_layers})")
+    print(f"Total Trainable Parameters: {total_trainable_params:,}")
+
+    return {
+        "trainable_layer_count": trainable_layer_count,
+        "total_trainable_params": total_trainable_params,
+        "total_params": total_params,
+        "layers": layer_details,
+    }
