@@ -11,11 +11,16 @@ Consistent training, validation-loss checkpointing, evaluation, and plotting
 
 from __future__ import annotations
 
+import json
 import os
 import random
+from pathlib import Path
+from typing import Dict, List, Tuple
 
 import numpy as np
 import torch
+from torch.utils.data import DataLoader, Subset
+from torchvision import datasets, transforms
 
 
 def set_seed(seed: int = 42) -> None:
@@ -38,3 +43,171 @@ def set_seed(seed: int = 42) -> None:
 def get_device() -> torch.device:
     """Select CUDA GPU if available, otherwise fall back to CPU."""
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+def _build_or_load_split_config(
+    raw_train_dataset: datasets.CIFAR10,
+    split_config_path: Path,
+    val_ratio: float = 0.2,
+    seed: int = 42,
+) -> Dict:
+    """
+    Create a deterministic stratified train/val split and compute RGB normalisation
+    statistics strictly on the training subset. If split_config_path already exists,
+    load and verify it so all exercises use bit-identical partitions.
+    """
+    if split_config_path.exists():
+        with split_config_path.open("r", encoding="utf-8") as f:
+            config = json.load(f)
+        assert config["seed"] == seed, (
+            f"Saved split seed ({config['seed']}) does not match requested seed ({seed})."
+        )
+        assert abs(config["val_ratio"] - val_ratio) < 1e-9, (
+            f"Saved val_ratio ({config['val_ratio']}) does not match requested ({val_ratio})."
+        )
+        return config
+
+    targets = np.asarray(raw_train_dataset.targets)
+    classes = list(raw_train_dataset.classes)
+    rng = np.random.default_rng(seed)
+
+    train_indices: List[int] = []
+    val_indices: List[int] = []
+
+    for class_id in range(len(classes)):
+        class_idx = np.where(targets == class_id)[0]
+        rng.shuffle(class_idx)
+        n_val = int(round(len(class_idx) * val_ratio))
+        val_indices.extend(class_idx[:n_val].tolist())
+        train_indices.extend(class_idx[n_val:].tolist())
+
+    # Sort stored indices for clean auditing; DataLoader handles epoch shuffling.
+    train_indices.sort()
+    val_indices.sort()
+
+    # Integrity checks: disjoint partitions summing to the full 50,000 CIFAR-10 train set
+    assert set(train_indices).isdisjoint(set(val_indices)), "Train/val split overlap detected."
+    assert len(train_indices) + len(val_indices) == len(targets), "Split size mismatch."
+
+    # Compute per-channel RGB mean and std strictly on the training subset (no leakage)
+    train_images = raw_train_dataset.data[train_indices].astype(np.float64) / 255.0
+    mean = train_images.mean(axis=(0, 1, 2)).tolist()
+    std = train_images.std(axis=(0, 1, 2)).tolist()
+
+    config = {
+        "dataset": "CIFAR-10",
+        "seed": seed,
+        "val_ratio": val_ratio,
+        "num_train": len(train_indices),
+        "num_val": len(val_indices),
+        "class_names": classes,
+        "mean": mean,
+        "std": std,
+        "train_indices": train_indices,
+        "val_indices": val_indices,
+    }
+
+    split_config_path.parent.mkdir(parents=True, exist_ok=True)
+    with split_config_path.open("w", encoding="utf-8") as f:
+        json.dump(config, f, indent=2)
+
+    return config
+
+def get_cifar10_loaders(
+    data_dir: str | Path = "data",
+    outputs_dir: str | Path = "outputs",
+    batch_size: int = 64,
+    val_ratio: float = 0.2,
+    seed: int = 42,
+    num_workers: int = 0,
+) -> Tuple[DataLoader, DataLoader, DataLoader, Dict]:
+    """
+    Prepare CIFAR-10 train, validation, and isolated test DataLoaders using identical
+    stratified partitions and training-split channel standardisation.
+
+    num_workers=0 is used by default for clean, deterministic execution in
+    Windows Jupyter environments.
+    """
+    data_path = Path(data_dir)
+    outputs_path = Path(outputs_dir)
+    split_config_path = outputs_path / "split_config.json"
+
+    # Load raw training partition once to build/verify split & normalisation stats
+    raw_train = datasets.CIFAR10(root=data_path, train=True, download=True)
+    split_config = _build_or_load_split_config(
+        raw_train_dataset=raw_train,
+        split_config_path=split_config_path,
+        val_ratio=val_ratio,
+        seed=seed,
+    )
+
+    mean = split_config["mean"]
+    std = split_config["std"]
+    train_indices = split_config["train_indices"]
+    val_indices = split_config["val_indices"]
+
+    # Identical preprocessing transform across train, validation, and test
+    standard_transform = transforms.Compose(
+        [
+            transforms.ToTensor(),
+            transforms.Normalize(mean=mean, std=std),
+        ]
+    )
+
+    full_train_dataset = datasets.CIFAR10(
+        root=data_path, train=True, download=False, transform=standard_transform
+    )
+    test_dataset = datasets.CIFAR10(
+        root=data_path, train=False, download=True, transform=standard_transform
+    )
+
+    train_subset = Subset(full_train_dataset, train_indices)
+    val_subset = Subset(full_train_dataset, val_indices)
+
+    # Verify per-class stratification counts
+    all_targets = np.asarray(full_train_dataset.targets)
+    train_class_counts = np.bincount(all_targets[train_indices], minlength=10).tolist()
+    val_class_counts = np.bincount(all_targets[val_indices], minlength=10).tolist()
+    test_class_counts = np.bincount(np.asarray(test_dataset.targets), minlength=10).tolist()
+
+    pin_memory = torch.cuda.is_available()
+    loader_generator = torch.Generator().manual_seed(seed)
+
+    train_loader = DataLoader(
+        train_subset,
+        batch_size=batch_size,
+        shuffle=True,
+        num_workers=num_workers,
+        pin_memory=pin_memory,
+        generator=loader_generator,
+    )
+    val_loader = DataLoader(
+        val_subset,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        pin_memory=pin_memory,
+    )
+    test_loader = DataLoader(
+        test_dataset,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        pin_memory=pin_memory,
+    )
+
+    metadata = {
+        "seed": seed,
+        "val_ratio": val_ratio,
+        "batch_size": batch_size,
+        "num_train": len(train_subset),
+        "num_val": len(val_subset),
+        "num_test": len(test_dataset),
+        "class_names": split_config["class_names"],
+        "mean": mean,
+        "std": std,
+        "train_class_counts": train_class_counts,
+        "val_class_counts": val_class_counts,
+        "test_class_counts": test_class_counts,
+        "split_config_path": str(split_config_path),
+    }
+    return train_loader, val_loader, test_loader, metadata
