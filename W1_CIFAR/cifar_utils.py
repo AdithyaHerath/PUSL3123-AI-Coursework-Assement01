@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import time
 from pathlib import Path
 from typing import Dict, List, Tuple
 
@@ -272,4 +273,148 @@ def summarize_trainable_layers(
         "total_trainable_params": total_trainable_params,
         "total_params": total_params,
         "layers": layer_details,
+    }
+
+def train_one_epoch(
+    model: nn.Module,
+    loader: DataLoader,
+    criterion: nn.Module,
+    optimizer: torch.optim.Optimizer,
+    device: torch.device,
+) -> Tuple[float, float]:
+    """Run one training epoch and return sample-weighted (loss, accuracy_percent)."""
+    model.train()
+    running_loss = 0.0
+    correct = 0
+    total = 0
+
+    for images, labels in loader:
+        images = images.to(device, non_blocking=True)
+        labels = labels.to(device, non_blocking=True)
+
+        optimizer.zero_grad()
+        logits = model(images)
+        loss = criterion(logits, labels)
+        loss.backward()
+        optimizer.step()
+
+        batch_size = labels.size(0)
+        running_loss += loss.item() * batch_size
+        preds = logits.argmax(dim=1)
+        correct += (preds == labels).sum().item()
+        total += batch_size
+
+    epoch_loss = running_loss / total
+    epoch_acc = 100.0 * correct / total
+    return epoch_loss, epoch_acc
+
+
+@torch.no_grad()
+def evaluate(
+    model: nn.Module,
+    loader: DataLoader,
+    criterion: nn.Module,
+    device: torch.device,
+) -> Tuple[float, float]:
+    """Evaluate model in eval mode without gradients; return (loss, accuracy_percent)."""
+    model.eval()
+    running_loss = 0.0
+    correct = 0
+    total = 0
+
+    for images, labels in loader:
+        images = images.to(device, non_blocking=True)
+        labels = labels.to(device, non_blocking=True)
+
+        logits = model(images)
+        loss = criterion(logits, labels)
+
+        batch_size = labels.size(0)
+        running_loss += loss.item() * batch_size
+        preds = logits.argmax(dim=1)
+        correct += (preds == labels).sum().item()
+        total += batch_size
+
+    avg_loss = running_loss / total
+    avg_acc = 100.0 * correct / total
+    return avg_loss, avg_acc
+
+
+def train_model(
+    model: nn.Module,
+    train_loader: DataLoader,
+    val_loader: DataLoader,
+    criterion: nn.Module,
+    optimizer: torch.optim.Optimizer,
+    device: torch.device,
+    epochs: int,
+    checkpoint_path: str | Path,
+) -> Dict:
+    """
+    Train model for a fixed number of epochs, logging training and validation metrics
+    each epoch and saving the checkpoint with the lowest validation loss.
+    """
+    ckpt_path = Path(checkpoint_path)
+    ckpt_path.parent.mkdir(parents=True, exist_ok=True)
+
+    history = {
+        "epoch": [],
+        "train_loss": [],
+        "train_acc": [],
+        "val_loss": [],
+        "val_acc": [],
+        "epoch_time_sec": [],
+    }
+
+    best_val_loss = float("inf")
+    best_epoch = -1
+    best_val_acc = 0.0
+
+    total_start = time.perf_counter()
+
+    for epoch in range(1, epochs + 1):
+        epoch_start = time.perf_counter()
+
+        train_loss, train_acc = train_one_epoch(
+            model, train_loader, criterion, optimizer, device
+        )
+        val_loss, val_acc = evaluate(model, val_loader, criterion, device)
+
+        epoch_time = time.perf_counter() - epoch_start
+
+        history["epoch"].append(epoch)
+        history["train_loss"].append(train_loss)
+        history["train_acc"].append(train_acc)
+        history["val_loss"].append(val_loss)
+        history["val_acc"].append(val_acc)
+        history["epoch_time_sec"].append(epoch_time)
+
+        marker = ""
+        if val_loss < best_val_loss:
+            best_val_loss = val_loss
+            best_val_acc = val_acc
+            best_epoch = epoch
+            torch.save(model.state_dict(), ckpt_path)
+            marker = " * (best val_loss)"
+
+        print(
+            f"Epoch {epoch:02d}/{epochs:02d} | "
+            f"Train Loss: {train_loss:.4f} | Train Acc: {train_acc:6.2f}% | "
+            f"Val Loss: {val_loss:.4f} | Val Acc: {val_acc:6.2f}% | "
+            f"Time: {epoch_time:.2f}s{marker}"
+        )
+
+    total_time = time.perf_counter() - total_start
+    print(
+        f"\nTraining complete in {total_time:.2f}s | "
+        f"Best Epoch: {best_epoch} (Val Loss: {best_val_loss:.4f}, Val Acc: {best_val_acc:.2f}%)"
+    )
+
+    return {
+        "history": history,
+        "best_epoch": best_epoch,
+        "best_val_loss": best_val_loss,
+        "best_val_acc": best_val_acc,
+        "total_train_time_sec": total_time,
+        "checkpoint_path": str(ckpt_path),
     }
