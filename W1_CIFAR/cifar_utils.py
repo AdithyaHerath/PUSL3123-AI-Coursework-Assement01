@@ -306,9 +306,13 @@ def train_one_epoch(
     correct = 0
     total = 0
 
+    # Non-blocking host->device copies are only safe on CUDA; on Apple MPS they can
+    # race with the next batch and silently corrupt images/labels.
+    non_blocking = device.type == "cuda"
+
     for images, labels in loader:
-        images = images.to(device, non_blocking=True)
-        labels = labels.to(device, non_blocking=True)
+        images = images.to(device, non_blocking=non_blocking)
+        labels = labels.to(device, non_blocking=non_blocking)
 
         optimizer.zero_grad()
         logits = model(images)
@@ -340,9 +344,13 @@ def evaluate(
     correct = 0
     total = 0
 
+    # Non-blocking host->device copies are only safe on CUDA; on Apple MPS they can
+    # race with the next batch and silently corrupt images/labels.
+    non_blocking = device.type == "cuda"
+
     for images, labels in loader:
-        images = images.to(device, non_blocking=True)
-        labels = labels.to(device, non_blocking=True)
+        images = images.to(device, non_blocking=non_blocking)
+        labels = labels.to(device, non_blocking=non_blocking)
 
         logits = model(images)
         loss = criterion(logits, labels)
