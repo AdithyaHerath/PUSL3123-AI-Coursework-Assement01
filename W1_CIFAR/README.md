@@ -25,6 +25,7 @@ Python 3.12 or later is recommended. The commands below are for Windows (PowerSh
 cd W1_CIFAR
 python -m venv .venv             # macOS/Linux: python3 -m venv .venv
 .venv\Scripts\activate           # macOS/Linux: source .venv/bin/activate
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
