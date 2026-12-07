@@ -1,12 +1,9 @@
-# Datasets (too large; downloaded or provided on the DLE)
+# Datasets (too large; CIFAR-10 downloads automatically)
 data/
 
 # Trained model weights
 *.pt
 *.pth
-
-# Webcam recordings and screenshots may show people's faces
-outputs/recordings/
 
 # Python / Jupyter / OS clutter
 __pycache__/
