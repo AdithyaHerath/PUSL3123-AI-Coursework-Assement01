@@ -19,14 +19,16 @@ W1_CIFAR/
 
 ## Setup
 
-Python 3.12 or later is recommended.
+Python 3.12 or later is recommended. The commands below are for Windows (PowerShell or the VS Code terminal); the comments show the macOS/Linux version.
 
-```bash
+```powershell
 cd W1_CIFAR
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+python -m venv .venv             # macOS/Linux: python3 -m venv .venv
+.venv\Scripts\activate           # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 ```
+
+If PowerShell blocks the activate script, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, or use Command Prompt, where `.venv\Scripts\activate` works the same way.
 
 For an NVIDIA GPU, install the CUDA build of PyTorch from <https://pytorch.org/get-started/locally/> before running `pip install`. The code picks the device automatically: CUDA, then Apple Silicon (MPS), then CPU.
 
