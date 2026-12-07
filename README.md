@@ -33,6 +33,45 @@ Main findings:
 
 Full tables, graphs and discussion are in the group report submitted on the DLE.
 
+## Results in pictures
+
+All figures are produced by the notebooks and saved in [`W1_CIFAR/outputs/`](W1_CIFAR/outputs).
+
+### Exercise 1 – the MLP overfits early
+
+![Exercise 1: MLP training vs validation loss](W1_CIFAR/outputs/ex1_mlp_loss_curve.png)
+
+Validation loss is lowest at **epoch 6 (1.444)**, the checkpoint we keep, and then climbs to 3.20 while training loss keeps falling. Flattening the image throws away spatial structure, so the 1.7 M-parameter MLP memorises the training set and stays near **51% test accuracy**.
+
+### Exercise 2 – a CNN with 28× fewer parameters is far more accurate
+
+![Exercise 2: MLP vs CNN loss and accuracy curves](W1_CIFAR/outputs/ex1_ex2_mlp_vs_cnn_comparison.png)
+
+With the same split, optimiser and number of trainable layers, the CNN (red) reaches **70.95% validation / 69.95% test accuracy**, against 51% for the MLP (blue), using only 60,362 parameters. Local 3×3 kernels and weight sharing let it learn edges and shapes wherever they appear in the image. Both models still overfit after epoch 6, which motivates Exercise 3.
+
+### Exercise 3 – regularisation stops the overfitting
+
+![Exercise 3: baseline vs dropout vs augmentation vs combined](W1_CIFAR/outputs/ex3_full_comparison.png)
+
+- **Dropout (p = 0.5)** gives the best test accuracy, **75.08%** (+5.1 points over the baseline).
+- **Data augmentation** (random crop, flip, small rotation) shrinks the train–test gap from **12.1 to 2.6 points**.
+- **Both together** over-regularise this small network (72.65%).
+- Every regularised model keeps improving until epoch 27–29, instead of peaking at epoch 6.
+
+### Exercise 4 – depth beats width
+
+![Exercise 4: accuracy vs width and depth](W1_CIFAR/outputs/ex4_accuracy_vs_width_depth.png)
+
+Doubling the kernels from 32→64 to 64→128 adds only **+0.17 points**. Adding a third conv block adds **+3.71 points (74.63% validation)**, the best model in the width/depth study.
+
+![Exercise 4: accuracy vs parameters and compute](W1_CIFAR/outputs/ex4_accuracy_vs_complexity.png)
+
+More parameters do not guarantee more accuracy. The 3-block model beats the wide model with **28% fewer parameters and half the compute** (10.3 M vs 20.7 M multiply-accumulates per image).
+
+![Exercise 4: training vs validation loss by study](W1_CIFAR/outputs/ex4_loss_curves_by_study.png)
+
+Training loss (dashed) falls for every model, but validation loss (solid) turns upward earlier as models grow. The 4-block network overfits from **epoch 3**. Bigger models need the regularisation from Exercise 3.
+
 ## Repository structure
 
 ```
